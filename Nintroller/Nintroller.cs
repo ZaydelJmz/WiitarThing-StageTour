@@ -458,7 +458,6 @@ namespace NintrollerLib
         {
             int reportLength = _stream.InputLength;
             byte[] readBuffer = new byte[reportLength];
-            var cancel = new CancellationTokenSource();
             while (_reading)
             {
                 if (_stream == null || !_stream.CanRead)
@@ -466,18 +465,17 @@ namespace NintrollerLib
 
                 try
                 {
-                    var readTask = _stream.ReadAsync(readBuffer, 0, readBuffer.Length, cancel.Token);
-                    if (!readTask.Wait(3000))
+                    int bytesRead;
+                    using (var cancel = new CancellationTokenSource(3000))
                     {
-                        // Cancel read and get status to make sure the wiimote is still connected
-                        Log("Read timed out, are we still connected?");
-                        cancel.Cancel();
-                        cancel.Dispose();
-                        cancel = new CancellationTokenSource();
-                        GetStatus();
-                        continue;
+                        bytesRead = await _stream.ReadAsync(readBuffer, 0, readBuffer.Length, cancel.Token);
+                        if (bytesRead == 0 && cancel.IsCancellationRequested)
+                        {
+                            Log("Read timed out, are we still connected?");
+                            GetStatus();
+                            continue;
+                        }
                     }
-                    int bytesRead = await readTask;
                     if (bytesRead < 1)
                     {
                         Log("No data read!");
@@ -492,7 +490,6 @@ namespace NintrollerLib
                     continue;
                 }
             }
-            cancel.Dispose();
             StopReading();
         }
 
@@ -1740,12 +1737,12 @@ namespace NintrollerLib
     
         public void SetConfig(ControllerConfig.IControllerConfig config)
         {
-            _state.SetConfig(config);
+            _state?.SetConfig(config);
         }
 
         public ControllerConfig.IControllerConfig GetConfig()
         {
-            return _state.GetConfig();
+            return _state?.GetConfig();
         }
 
         public void MarkConfigModified()

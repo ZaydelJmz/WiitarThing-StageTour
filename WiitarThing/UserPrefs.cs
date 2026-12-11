@@ -297,12 +297,9 @@ namespace WiitarThing
             LastUsedTurntableConfig.InitDefaults();
         }
 
-        public Property(string ID)
+        public Property(string ID) : this()
         {
             hid = ID;
-            connType = ProfHolderType.XInput;
-            calPref = CalibrationPreference.Default;
-            pointerMode = PointerOffScreenMode.Center;
         }
 
         public Property(Property copy)

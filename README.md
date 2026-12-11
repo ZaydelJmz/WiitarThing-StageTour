@@ -1,114 +1,101 @@
-# WiitarThing
+# WiitarThing Stage Tour
 
-A program that lets you connect Wii Guitar Hero instruments to a Windows PC wirelessly using a wiimote and Bluetooth.
+Community preview 1 for Windows. An unofficial fork of [Meowmaritus/WiitarThing](https://github.com/Meowmaritus/WiitarThing) for connecting Wii Guitar Hero guitars to Stage Tour.
 
-## Table of Contents
+Fork changes were developed with **OpenAI Codex**, using the original source, automated tests and feedback from a player using a Mayflash DolphinBar. Source and tests are included.
 
-- [Setup](#setup)
-  - [Install WiitarThing](#install-wiitarthing)
-  - [Connect Your Wiimote](#connect-your-wiimote)
-  - [Calibrating Guitars](#calibrating-guitars)
-- [Features](#features)
-  - [Supported Devices](#supported-devices)
-  - [Guitar Touch Bar](#guitar-touch-bar)
-- [Troubleshooting](#troubleshooting)
-  - ["My wiimote doesn't sync!"](#my-wiimote-doesnt-sync)
-  - ["My guitar is moving my mouse around!"](#my-guitar-is-moving-my-mouse-around)
-- [For Further Assistance](#for-further-assistance)
-- [Other Setup](#other-setup)
-  - [Using a Dolphinbar](#using-a-dolphinbar)
-  - [Using with Guitar Hero 3/Aerosmith/World Tour PC](#using-with-guitar-hero-3aerosmithworld-tour-pc)
-- [Credits](#credits)
-
-## Setup
-
-### Install WiitarThing
-
-1. Download and install [ViGEmBus](https://github.com/ViGEm/ViGEmBus/releases).
-2. Download WiitarThing from [the "Releases" tab](https://github.com/Meowmaritus/WiitarThing/releases), and extract it into a new folder.
-
-#### A Note About Older Versions
-
-If you're updating from v2.7.0 or earlier, you should uninstall the ScpDriver that it required, as it is no longer necessary. It is not required to be uninstalled however, if you have other programs that use it then you can leave it installed.
-
-### Connect Your Wiimote
-
-1. Start up WiitarThing, then hit the Sync button in the top-left.
-2. Sync your wiimote by pressing either the red sync button underneath the battery cover, or both 1+2 at the same time.
-   - Be patient during this step, it may take a few tries.
-3. Once your wiimote is synced, close the Sync menu, then hit the Connect button on the entry that appears on the left side of the main menu.
-4. You can now connect your wiimote extension.
-
-Once your wiimote has been synced, you shouldn't have to sync it again, and can simply power it on and hit Connect. Some Bluetooth receivers don't handle this properly though, and may not correctly save the pairing.
-
-Please note that third-party wiimotes do not work 99% of the time. This is not something WiitarThing can solve, as a majority of third-party wiimotes cut corners and only implement enough of the Bluetooth stack to connect to a Wii, and cannot connect to a PC in any capacity.
-
-### Calibrating Guitars
-
-Guitars must be calibrated before use, otherwise your tilt or whammy may not work correctly. Calibration can be done at any time by simply following these instructions, there is no specific menu you need to go to for it to work.
-
-1. Lay the guitar flat with the frets facing up and neck pointing left, then press the `1` button on the wiimote.
-2. Stand the guitar up with the neck pointing directly up, then press the `2` button on the wiimote.
-3. Move your whammy bar all the way down and up a few times.
-4. Move the joystick around in a few full circles.
+Upstream source baseline is [`a927813`](https://github.com/Meowmaritus/WiitarThing/commit/a92781337b1ae9d99e6b59925183718006c1a25e). This preview uses executable version **2.7.0.7**.
 
 ## Features
 
-### Supported Devices
+- Connects Wii Guitar Hero guitars through a Wiimote using a DolphinBar or compatible Bluetooth adapter.
+- Outputs a virtual Xbox 360 gamepad using ViGEmBus, with mappings for Stage Tour's **Other Guitar** scheme.
+- Supports five frets, up/down strumming, Start, Star Power, analog whammy and tilt.
+- Offers four player slots with independent virtual controllers.
+- Retains WiitarThing's guitar calibration and World Tour/GH5 touch-bar support.
+- Handles early disconnects and initializes calibration settings for new instruments.
+- Filters DolphinBar slots that fail a status request, reducing errors from empty slots.
+- Skips the Bluetooth 1+2 prompt for DolphinBar slots and cancels assignment after a failed connection.
+- Keeps USB buffers and requests alive until Windows finishes each transfer, including cancellation.
+- Releases transfer event handles and waits for cancelled reads before retrying.
 
-The following wiimote extensions are supported:
+## Download and requirements
 
-- Guitar Hero Guitar
-- Guitar Hero Drumkit
-- DJ Hero Turntable
-- Nunchuk
-- Classic Controller
-- Classic Controller Pro
+Download the Windows ZIP from this fork's [Releases](https://github.com/ZaydelJmz/WiitarThing-StageTour/releases), extract the entire archive and run `WiitarThing.exe`.
 
-Wiimotes can also be used standalone, currently with mappings that are intended for using a wiimote like you would a gamepad with Gamepad Mode enabled.
+Requirements are Windows, .NET Framework 4.8, [ViGEmBus](https://github.com/ViGEm/ViGEmBus/releases), a Wii Guitar Hero guitar and a compatible Wiimote with a DolphinBar or Bluetooth adapter.
 
-The Wii U Pro Controller is also supported, and can be synced the same way as a wiimote can.
+Close other WiitarThing instances, including their tray icons, before starting this build. Other programs using the same Wiimote may interfere with the connection.
 
-### Guitar Touch Bar
+## Connect a guitar
 
-On World Tour/GH5 guitars, the touch bar can be enabled and disabled by pressing the + and - buttons on the wiimote, respectively. When enabled, the touchbar will be mapped to the regular frets.
+### DolphinBar
 
-- Please note that the touchbar is not the best and may be very finnicky! WiitarThing has no ability to fix this, as it just simply takes the data it gets and translates it directly.
+1. Select **mode 4** on the bar.
+2. Pair using the physical SYNC button on the bar and the red SYNC button inside the Wiimote's battery compartment.
+3. Open WiitarThing. Only slots that respond to its status request should appear.
+4. Use **ID** to identify a remote, then choose **Connect → Player 1**.
 
-## Troubleshooting
+### Bluetooth adapter
 
-### "My wiimote doesn't sync!"
+1. Open WiitarThing and select **Sync**.
+2. Press the red SYNC button on the Wiimote. If needed, try 1+2.
+3. Close the scan after pairing and choose **Connect → Player 1** for that remote.
 
-Make sure you do NOT have HID Wiimote installed, as it completely overrides the Wiimote's drivers and makes WiitarThing unable to communicate with them. [Uninstallation instructions may be found here](https://www.julianloehr.de/educational-work/hid-wiimote/) (scroll down to "Uninstall Instructions").
+Compatibility depends on the adapter and Wiimote. Third-party remotes may behave differently.
 
-If you do not have HID Wiimote installed, then your Bluetooth receiver is most likely to blame. Some receivers don't play well with wiimotes, and there just isn't anything that WiitarThing can do to fix it. Try to avoid cheaper receivers, and check user reviews before purchasing one.
+### Stage Tour
 
-### "My guitar is moving my mouse around!"
+Select **Other Guitar** in the controller settings for the XInput device. Join with the guitar's **+** button and choose **Lead** or **Groove**.
 
-This is most likely being caused by Steam's controller configuration settings. Go to the Settings menu inside Steam and click on the Controller tab, then click the General Controller Settings button and uncheck the Xbox controller configuration support option. If you play a game that requires this setting, then you can enable it for that specific game by going to its properties and enabling Steam Input in the Controller tab.
+| Guitar control | Virtual controller output |
+| --- | --- |
+| Green / Red / Yellow / Blue / Orange | A / B / Y / X / LB |
+| Strum up / down | D-pad up / down |
+| + | Start |
+| − / dedicated Star Power button | Back / Select |
+| Whammy | Right stick X |
+| Tilt | Right stick Y |
 
-Alternatively, you can instead remove the right stick mapping inside of the Desktop Configuration menu. By default, Steam's desktop configuration maps the right stick of gamepad controllers to the mouse. Removing this mapping will stop the mouse from being controlled by the guitar.
+The dedicated Star Power button on GH World Tour Wii guitars sends the same signal as Minus.
 
-## For Further Assistance
+For multiple players, pair each Wiimote, assign different **Player 1–4** slots and join separately in Stage Tour. Select **Other Guitar** for each profile as needed.
 
-If you have any questions or issues not addressed in this readme, join the [official Clone Hero server on Discord](https://discordapp.com/invite/Hsn4Cgu) and ask in the `#help-line` channel.
+## Guitar calibration
 
-## Other Setup
+1. Lay the guitar flat, frets facing up and neck pointing left. Press **1 on the Wiimote**.
+2. Point the neck straight up. Press **2 on the Wiimote**.
+3. Move the whammy through its full travel several times.
+4. Move the guitar joystick in full circles.
 
-### Using a Dolphinbar
+On World Tour/GH5 guitars, **+ on the Wiimote** enables the touch bar and **− on the Wiimote** disables it.
 
-1. Press the mode button on your Dolphinbar until it goes into mode 4, then sync your wiimote to it.
-2. Open WiitarThing. 4 wiimotes will show up on the left, regardless of how many are connected to the Dolphinbar.
-3. Click the ID button on each entry until your wiimote vibrates, then click Connect on it.
+Stage Tour audio/video timing calibration is separate and depends on the display, audio output and controller setup.
 
-### Using with Guitar Hero 3/Aerosmith/World Tour PC
+## Tested and pending
 
-WiitarThing will not work directly for the PC versions of Guitar Hero 3, Aerosmith, or World Tour. This is because WiitarThing emulates a standard Xbox 360 *gamepad*, and cannot currently emulate an Xbox 360 *guitar* directly. To work around this, you can use [xinputemu](https://github.com/sanjay900/xinputemu) alongside WiitarThing to make the game see an Xbox 360 guitar instead.
+One physical guitar worked in Stage Tour through a DolphinBar. Automated checks passed for configuration, reconnection, controls, four independent virtual players, and 100 cancelled USB reads followed by successful transfers.
 
-## Credits
+**Physical multiplayer and long-session stability after the latest USB fix still need testing.** The USB fix follows earlier long-session crashes. Bluetooth compatibility depends on the adapter and Wiimote.
 
-WiitarThing is built upon [WiinUSoft and WiinUPro](https://github.com/KeyPuncher/WiinUPro), but not forked because the changes are too significant and messy. All credit for connecting Wiimotes in general and most of the UI goes to [KeyPuncher](https://github.com/KeyPuncher).
+For disconnects, check batteries, pairing and DolphinBar mode. For unexpected mappings or mouse movement, review Steam Input and Steam's desktop layout. See [upstream troubleshooting](https://github.com/Meowmaritus/WiitarThing#troubleshooting) for driver compatibility.
 
-Original ViGEmBus support implementation was done by [MWisBest in their fork/issue](https://github.com/Meowmaritus/WiitarThing/issues/9).
+Report the preview version, guitar/Wiimote model, connection method, player count and error text in [Issues](https://github.com/ZaydelJmz/WiitarThing-StageTour/issues). Review logs for personal information before attaching them.
 
-All other contributions are logged in the Git history.
+## Build and test
+
+Build on Windows with a .NET SDK and .NET Framework 4.8 targeting support.
+
+```powershell
+dotnet build WiitarThing/WiitarThing.csproj -c Release
+powershell -NoProfile -ExecutionPolicy RemoteSigned -File tests/HidOverlapped.ps1
+powershell -NoProfile -STA -ExecutionPolicy RemoteSigned -File tests/StageTour-XInput.ps1
+```
+
+Output is in `WiitarThing/bin/Release/net48`. The XInput test requires Stage Tour and other controller applications to be closed, with four XInput slots free.
+
+## Credits and licenses
+
+Original WiitarThing by Meowmaritus and contributors, based on [WiinUSoft/WiinUPro by KeyPuncher](https://github.com/KeyPuncher/WiinUPro). Original ViGEmBus support by [MWisBest](https://github.com/Meowmaritus/WiitarThing/issues/9).
+
+Stage Tour fork changes were developed with **OpenAI Codex**. Upstream Git history and the original MIT license are retained. Bundled ViGEm.NET and Hardcodet.NotifyIcon.Wpf retain their respective licenses in `licenses/`.

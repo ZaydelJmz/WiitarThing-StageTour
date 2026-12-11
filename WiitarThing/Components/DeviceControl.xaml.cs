@@ -187,7 +187,6 @@ namespace WiitarThing
             {
                 SetName(string.IsNullOrWhiteSpace(properties.name) ? device.Type.ToString() : properties.name);
                 ApplyCalibration(properties.calPref, properties.calString ?? "");
-                LoadLastUsedControllerConfig();
                 snapIRpointer = properties.pointerMode != Property.PointerOffScreenMode.Center;
                 if (!string.IsNullOrEmpty(properties.lastIcon))
                 {
@@ -200,6 +199,8 @@ namespace WiitarThing
                 UpdateIcon(device.Type);
                 SetName(device.Type.ToString());
             }
+
+            LoadLastUsedControllerConfig();
         }
 
         public void SetName(string newName)
@@ -611,7 +612,9 @@ namespace WiitarThing
                 {
                     Detatch();
                     OnConnectionLost?.Invoke(this);
-                    MainWindow.Instance.ShowBalloon("Connection Lost", "Failed to communicate with controller. It may no longer be connected.", Hardcodet.Wpf.TaskbarNotification.BalloonIcon.Error);
+                    string detail = e.error?.Message ?? "Failed to communicate with controller.";
+                    WiitarDebug.Log("Controller disconnected: " + detail, WiitarDebug.LogLevel.Error);
+                    MainWindow.Instance.ShowBalloon("Connection Lost", detail, Hardcodet.Wpf.TaskbarNotification.BalloonIcon.Error);
                 }
             ));
         }
@@ -844,27 +847,12 @@ namespace WiitarThing
             switch (device.Type)
             {
                 case ControllerType.Guitar:
-                    //if (properties.LastUsedGuitarConfig == null)
-                    //{
-                    //    properties.LastUsedGuitarConfig = new ControllerConfig.GuitarConfig();
-                    //    properties.LastUsedGuitarConfig.InitDefaults();
-                    //}
                     device.SetConfig(properties.LastUsedGuitarConfig.GetClone());
                     break;
                 case ControllerType.Drums:
-                    //if (properties.LastUsedDrumsConfig == null)
-                    //{
-                    //    properties.LastUsedDrumsConfig = new ControllerConfig.DrumsConfig();
-                    //    properties.LastUsedDrumsConfig.InitDefaults();
-                    //}
                     device.SetConfig(properties.LastUsedDrumsConfig.GetClone());
                     break;
                 case ControllerType.Turntable:
-                    //if (properties.LastUsedTurntableConfig == null)
-                    //{
-                    //    properties.LastUsedTurntableConfig = new ControllerConfig.TurntableConfig();
-                    //    properties.LastUsedTurntableConfig.InitDefaults();
-                    //}
                     device.SetConfig(properties.LastUsedTurntableConfig.GetClone());
                     break;
             }
@@ -957,6 +945,8 @@ namespace WiitarThing
         {
             device.BeginReading();
             device.GetStatus();
+            if (!device.Connected)
+                return;
 
             targetXDevice = player;
             ConnectionState = DeviceState.Connected_XInput;
@@ -966,7 +956,7 @@ namespace WiitarThing
 
         private void XOption_Click(object sender, RoutedEventArgs e)
         {
-            if (Device.Type != ControllerType.ProController)
+            if (Device.Type != ControllerType.ProController && !DeviceInfo.IsDolphinBarSlot(devicePath))
                 MessageBox.Show("Press 1+2 on the Wii remote and press OK to continue.", "Connect Wii Remote", MessageBoxButton.OK, MessageBoxImage.Information);
 
             if (device.DataStream.Open() && device.DataStream.CanRead)

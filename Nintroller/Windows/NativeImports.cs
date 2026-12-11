@@ -13,6 +13,7 @@ namespace NintrollerLib
         {
             Success = 0,
             InvalidHandle = 6,
+            OperationAborted = 995,
             IoPending = 997,
         }
 
@@ -85,11 +86,11 @@ namespace NintrollerLib
 
         [DllImport("kernel32.dll", SetLastError = true)]
         public extern static bool ReadFile(
-            SafeFileHandle hFile,
-            byte[] lpBuffer,
+            IntPtr hFile,
+            IntPtr lpBuffer,
             uint nNumberofBytesToRead,
             out uint lpNumberOfBytesRead,
-            ref NativeOverlapped lpOverlapped);
+            IntPtr lpOverlapped);
 
         /// <summary>
         /// Use to fix sending data to TR controllers
@@ -98,11 +99,11 @@ namespace NintrollerLib
         [DllImport("kernel32.dll", SetLastError = true)]
         [return: MarshalAs(UnmanagedType.Bool)]
         public extern static bool WriteFile(
-            SafeFileHandle hFile,            // HANDLE
-            byte[] lpBuffer,                 // LPCVOID
-            uint nNumberOfBytesToWrite,      // DWORD
-            out uint lpNumberOfBytesWritten, // LPDWORD
-            ref NativeOverlapped lpOverlapped);
+            IntPtr hFile,
+            IntPtr lpBuffer,
+            uint nNumberOfBytesToWrite,
+            out uint lpNumberOfBytesWritten,
+            IntPtr lpOverlapped);
 
 
         /// <summary>
@@ -130,8 +131,8 @@ namespace NintrollerLib
         [DllImport("kernel32.dll", SetLastError = true)]
         [return: MarshalAs(UnmanagedType.Bool)]
         public extern static bool GetOverlappedResult(
-            SafeFileHandle hFile,                // HANDLE
-            in NativeOverlapped lpOverlapped,    // LPOVERLAPPED
+            IntPtr hFile,
+            IntPtr lpOverlapped,
             out uint lpNumberOfBytesTransferred, // LPDWORD
             bool bWait);                         // BOOL
 
@@ -141,8 +142,8 @@ namespace NintrollerLib
         [DllImport("kernel32.dll", SetLastError = true)]
         [return: MarshalAs(UnmanagedType.Bool)]
         public extern static bool CancelIoEx(
-            SafeFileHandle hFile,                // HANDLE
-            in NativeOverlapped lpOverlapped);   // LPOVERLAPPED
+            IntPtr hFile,
+            IntPtr lpOverlapped);
 
         #endregion
 

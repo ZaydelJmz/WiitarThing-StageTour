@@ -408,16 +408,15 @@ namespace WiitarThing.Holders
         public XInputHolder(ControllerType t) : this()
         {
             Mappings = GetDefaultMapping(t);
+            SetType(t);
         }
 
         public void SetType(ControllerType t)
         {
+            var previousVid = vid;
+            var previousPid = pid;
             switch (t)
             {
-                case ControllerType.Guitar:
-                    vid = 0x1430;
-                    pid = 0x4734;
-                    break;
                 case ControllerType.Drums:
                     vid = 0x1430;
                     pid = 0x0805;
@@ -427,9 +426,12 @@ namespace WiitarThing.Holders
                     pid = 0x1705;
                     break;
                 default:
+                    // Stage Tour's Other Guitar scheme uses a standard XInput gamepad.
+                    vid = 0;
+                    pid = 0;
                     break;
             }
-            if (connected)
+            if (connected && (previousVid != vid || previousPid != pid))
             {
                 int prevID = ID;
                 RemoveXInput(prevID);

@@ -88,7 +88,7 @@ namespace WiitarThing
 
 
             Version version = System.Reflection.Assembly.GetEntryAssembly().GetName().Version;
-            Title = "WiitarThing v" + version.ToString();
+            Title = "WiitarThing Stage Tour preview 1 v" + version.ToString();
 
 #if DEBUG
             Title += " Debug Build";
@@ -198,10 +198,9 @@ namespace WiitarThing
                         }
                     }
 
-                    Nintroller n = new Nintroller(stream, hid.Type);
-
-                    if (stream.CanRead)
+                    if (stream.CanRead && hid.HasReachableRemote(stream))
                     {
+                        Nintroller n = new Nintroller(stream, hid.Type);
                         deviceList.Add(new DeviceControl(n, hid.DevicePath));
                         deviceList[deviceList.Count - 1].OnConnectStateChange += DeviceControl_OnConnectStateChange;
                         deviceList[deviceList.Count - 1].OnConnectionLost += DeviceControl_OnConnectionLost;

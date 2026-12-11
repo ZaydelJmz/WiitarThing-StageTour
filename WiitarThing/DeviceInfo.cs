@@ -31,6 +31,36 @@ namespace WiitarThing
         public string DevicePath { get; set; }
         public ControllerType Type { get; set; }
 
+        internal static bool IsDolphinBarSlot(string path)
+        {
+            return path.StartsWith(@"\\?\hid#vid_057e&pid_0306&mi_", StringComparison.OrdinalIgnoreCase);
+        }
+
+        internal bool HasReachableRemote(HidDeviceStream stream)
+        {
+            if (!IsDolphinBarSlot(DevicePath))
+                return true;
+
+            // The DolphinBar exposes four HID interfaces even with no Wiimotes paired.
+            if (!stream.Open())
+                return false;
+
+            try
+            {
+                byte[] request = { (byte)OutputReport.StatusRequest, 0 };
+                stream.Write(request, 0, request.Length);
+                return true;
+            }
+            catch (System.ComponentModel.Win32Exception)
+            {
+                return false;
+            }
+            finally
+            {
+                stream.Close();
+            }
+        }
+
         // For Joysticks
         public Guid InstanceGUID { get; set; } = Guid.Empty;
         public string VID { get; set; }

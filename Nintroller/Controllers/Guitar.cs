@@ -429,7 +429,10 @@ namespace NintrollerLib
                     device.MarkConfigModified();
                 }
 
-                float whammy = (2.0f * (1.0f * (currentWhammyValue - Config.WhammyCalibration_Min) / (Config.WhammyCalibration_Max - Config.WhammyCalibration_Min)) - 1);
+                int whammyRange = Config.WhammyCalibration_Max - Config.WhammyCalibration_Min;
+                float whammy = whammyRange > 0
+                    ? 2f * (currentWhammyValue - Config.WhammyCalibration_Min) / whammyRange - 1f
+                    : -1f;
 
                 WhammyHigh = Math.Max(whammy, 0);
                 WhammyLow = Math.Min(whammy, 0);

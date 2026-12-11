@@ -17,8 +17,6 @@ namespace NintrollerLib
         private FileShare m_sharingMode;
         private SafeFileHandle m_handle;
 
-        private byte[] m_readBuffer;
-        private byte[] m_writeBuffer;
 
         public override bool CanRead => InputLength > 0;
         public override bool CanWrite => OutputLength > 0;
@@ -69,36 +67,40 @@ namespace NintrollerLib
             int result;
             m_path = path;
             m_sharingMode = sharingMode;
-            if (!OpenDevice(path, out var m_handle, sharingMode))
+            if (!OpenDevice(path, out var handle, sharingMode))
             {
                 return Marshal.GetLastWin32Error();
             }
 
-            if (!HidD_GetPreparsedData(m_handle, out var hidData))
+            using (handle)
             {
-                result = Marshal.GetLastWin32Error();
-                Debug.WriteLine($"Could not get preparsed data for {path}: {new Win32Exception(result).Message} ({result})");
-                return result;
+                if (!HidD_GetPreparsedData(handle, out var hidData))
+                {
+                    result = Marshal.GetLastWin32Error();
+                    Debug.WriteLine($"Could not get preparsed data for {path}: {new Win32Exception(result).Message} ({result})");
+                    return result;
+                }
+
+                using (hidData)
+                {
+                    if (hidData == null || hidData.IsInvalid)
+                    {
+                        Debug.WriteLine($"Preparsed data handle is invalid for {path}");
+                        return (int)Win32Error.InvalidHandle;
+                    }
+
+                    result = HidP_GetCaps(hidData, out var caps);
+                    if (result < 0) // HRESULT, not Win32 error
+                    {
+                        Debug.WriteLine($"Could not get HID capabilities for {path}: {new Win32Exception(result).Message} ({result})");
+                        return result;
+                    }
+
+                    InputLength = caps.InputReportByteLength;
+                    OutputLength = caps.OutputReportByteLength;
+                }
             }
 
-            if (hidData == null || hidData.IsInvalid)
-            {
-                Debug.WriteLine($"Preparsed data handle is invalid for {path}");
-                return (int)Win32Error.InvalidHandle;
-            }
-
-            result = HidP_GetCaps(hidData, out var caps);
-            if (result < 0) // HRESULT, not Win32 error
-            {
-                Debug.WriteLine($"Could not get HID capabilities for {path}: {new Win32Exception(result).Message} ({result})");
-                return result;
-            }
-
-            InputLength = caps.InputReportByteLength;
-            OutputLength = caps.OutputReportByteLength;
-
-            m_readBuffer = new byte[InputLength];
-            m_writeBuffer = new byte[OutputLength];
 
             return (int)Win32Error.Success;
         }
@@ -155,54 +157,23 @@ namespace NintrollerLib
             if (buffer.Length < 1 || count < 1)
                 return 0;
 
-            var waitHandle = new EventWaitHandle(false, EventResetMode.AutoReset);
-            var overlapped = new NativeOverlapped
-            {
-                EventHandle = waitHandle.SafeWaitHandle.DangerousGetHandle()
-            };
-
-            bool success;
-            uint bytesRead;
-            int result;
+            var handle = m_handle ?? throw new ObjectDisposedException(nameof(HidDeviceStream));
+            var report = new byte[InputLength];
+            int bytesRead;
             if (UseHidD)
             {
-                success = HidD_GetInputReport(m_handle, m_readBuffer, (uint)m_readBuffer.Length);
-                bytesRead = (uint)InputLength;
+                if (!HidD_GetInputReport(handle, report, (uint)report.Length))
+                    throw new Win32Exception(Marshal.GetLastWin32Error());
+                bytesRead = report.Length;
             }
             else
             {
-                success = ReadFile(m_handle, m_readBuffer, (uint)m_readBuffer.Length, out bytesRead, ref overlapped);
+                bytesRead = Transfer(handle, report, false, token);
             }
 
-            result = Marshal.GetLastWin32Error();
-            if (result == (int)Win32Error.IoPending)
-            {
-                if (token.CanBeCanceled)
-                {
-                    WaitHandle.WaitAny(new[] { waitHandle, token.WaitHandle }, Timeout.Infinite, false);
-                    if (token.IsCancellationRequested)
-                    {
-                        CancelIoEx(m_handle, overlapped);
-                        return 0;
-                    }
-                }
-
-                success = GetOverlappedResult(m_handle, in overlapped, out bytesRead, true);
-                result = Marshal.GetLastWin32Error();
-            }
-
-            if (!success && result != (int)Win32Error.Success)
-            {
-                throw new Win32Exception(result);
-            }
-
-            Debug.WriteLineIf(!success, "Result was failure but GetLastWin32Error returned success");
-            Debug.WriteLineIf(result != (int)Win32Error.Success, $"Result was success but GetLastWin32Error returned {result} (\"{new Win32Exception(result).Message}\")");
-
-            Debug.WriteLine($"Read: {BitConverter.ToString(m_readBuffer)}");
-
-            Array.Copy(m_readBuffer, 0, buffer, offset, Math.Min(m_readBuffer.Length, buffer.Length - offset));
-            return (int)bytesRead;
+            int copied = Math.Min(bytesRead, count);
+            Array.Copy(report, 0, buffer, offset, copied);
+            return copied;
         }
 
         public override void Write(byte[] buffer, int offset, int count)
@@ -223,55 +194,72 @@ namespace NintrollerLib
             if (buffer.Length < 1 || count < 1)
                 return;
 
-            Array.Copy(buffer, offset, m_writeBuffer, 0, Math.Min(m_writeBuffer.Length, buffer.Length - offset));
-            for (int i = buffer.Length - offset; i < m_writeBuffer.Length; i++)
-            {
-                m_writeBuffer[i] = 0;
-            }
-
-            Debug.WriteLine($"Writing: {BitConverter.ToString(m_writeBuffer)}");
-
-            var waitHandle = new EventWaitHandle(false, EventResetMode.AutoReset);
-            var overlapped = new NativeOverlapped
-            {
-                EventHandle = waitHandle.SafeWaitHandle.DangerousGetHandle()
-            };
-
-            bool success;
-            int result;
+            var handle = m_handle ?? throw new ObjectDisposedException(nameof(HidDeviceStream));
+            var report = new byte[OutputLength];
+            Array.Copy(buffer, offset, report, 0, Math.Min(report.Length, count));
             if (UseHidD)
             {
-                success = HidD_SetOutputReport(m_handle, m_writeBuffer, (uint)m_writeBuffer.Length);
+                if (!HidD_SetOutputReport(handle, report, (uint)report.Length))
+                    throw new Win32Exception(Marshal.GetLastWin32Error());
             }
             else
             {
-                success = WriteFile(m_handle, m_writeBuffer, (uint)m_writeBuffer.Length, out _, ref overlapped);
+                Transfer(handle, report, true, token);
             }
+        }
 
-            result = Marshal.GetLastWin32Error();
-            if (result == (int)Win32Error.IoPending)
+        private static int Transfer(SafeFileHandle handle, byte[] report, bool write, CancellationToken token)
+        {
+            using (var completed = new EventWaitHandle(false, EventResetMode.ManualReset))
             {
-                if (token.CanBeCanceled)
+                bool handleHeld = false;
+                var pinnedReport = default(GCHandle);
+                IntPtr request = IntPtr.Zero;
+                try
                 {
-                    WaitHandle.WaitAny(new[] { waitHandle, token.WaitHandle }, Timeout.Infinite, false);
-                    if (token.IsCancellationRequested)
+                    handle.DangerousAddRef(ref handleHeld);
+                    IntPtr file = handle.DangerousGetHandle();
+                    pinnedReport = GCHandle.Alloc(report, GCHandleType.Pinned);
+                    IntPtr buffer = pinnedReport.AddrOfPinnedObject();
+                    request = Marshal.AllocHGlobal(Marshal.SizeOf(typeof(NativeOverlapped)));
+                    Marshal.StructureToPtr(new NativeOverlapped
                     {
-                        CancelIoEx(m_handle, overlapped);
-                        return;
+                        EventHandle = completed.SafeWaitHandle.DangerousGetHandle()
+                    }, request, false);
+
+                    uint transferred;
+                    bool success = write
+                        ? WriteFile(file, buffer, (uint)report.Length, out transferred, request)
+                        : ReadFile(file, buffer, (uint)report.Length, out transferred, request);
+                    if (success)
+                        return (int)transferred;
+
+                    int error = Marshal.GetLastWin32Error();
+                    if (error != (int)Win32Error.IoPending)
+                        throw new Win32Exception(error);
+
+                    // CancelIoEx only requests cancellation. Windows still owns the buffer and request until completion.
+                    using (token.Register(() => CancelIoEx(file, request)))
+                    {
+                        if (GetOverlappedResult(file, request, out transferred, true))
+                            return (int)transferred;
+
+                        error = Marshal.GetLastWin32Error();
+                        if (error == (int)Win32Error.OperationAborted && token.IsCancellationRequested)
+                            return 0;
+
+                        throw new Win32Exception(error);
                     }
                 }
-
-                success = GetOverlappedResult(m_handle, in overlapped, out _, true);
-                result = Marshal.GetLastWin32Error();
+                finally
+                {
+                    Marshal.FreeHGlobal(request);
+                    if (pinnedReport.IsAllocated)
+                        pinnedReport.Free();
+                    if (handleHeld)
+                        handle.DangerousRelease();
+                }
             }
-
-            if (!success && result != (int)Win32Error.Success)
-            {
-                throw new Win32Exception(result);
-            }
-
-            Debug.WriteLineIf(!success, "Result was failure but GetLastWin32Error returned success");
-            Debug.WriteLineIf(result != (int)Win32Error.Success, $"Result was success but GetLastWin32Error returned {result} (\"{new Win32Exception(result).Message}\")");
         }
 
         public override void Flush() { }
