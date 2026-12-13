@@ -1,6 +1,6 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
-using System.Linq;
 using Nefarius.ViGEm.Client;
 using Nefarius.ViGEm.Client.Targets;
 using Nefarius.ViGEm.Client.Targets.Xbox360;
@@ -40,15 +40,33 @@ namespace WiitarThing.Holders
             public float RightTrigger;
         }
 
-        static internal bool[] availabe = { true, true, true, true };
+        private const int PlayerCount = 4;
+
+        internal static bool IsAvailable(int slot)
+        {
+            return slot >= 0 && slot < PlayerCount && XBus.Default.IsAvailable(slot);
+        }
+
+        internal static int FindAvailableSlot(int preference)
+        {
+            // The Auto Connect menu uses 0 for None, 1-4 for fixed slots and 5 for First Available.
+            if (preference >= 1 && preference <= PlayerCount)
+                return IsAvailable(preference - 1) ? preference - 1 : -1;
+
+            if (preference == PlayerCount + 1)
+            {
+                for (int slot = 0; slot < PlayerCount; slot++)
+                    if (IsAvailable(slot)) return slot;
+            }
+            return -1;
+        }
 
         internal int minRumble = 20;
         internal int rumbleLeft = 0;
         internal int rumbleDecrement = 10;
 
-        private XBus bus;
-        private bool connected;
-        private int ID;
+        private IXbox360Controller controller;
+        private int ID = -1;
         private ushort vid = 0;
         private ushort pid = 0;
 
@@ -389,29 +407,17 @@ namespace WiitarThing.Holders
 
         public XInputHolder()
         {
-            //Values = new Dictionary<string, float>();
-            Values = new System.Collections.Concurrent.ConcurrentDictionary<string, float>();
-            Mappings = new Dictionary<string, string>();
-            Flags = new Dictionary<string, bool>();
-
-            //if (!Flags.ContainsKey(Inputs.Flags.RUMBLE))
-            //{
-            //    Flags.Add(Inputs.Flags.RUMBLE, false);
-            //}
-            //
-            //if (!Values.ContainsKey(Inputs.Flags.RUMBLE))
-            //{
-            //    Values.TryAdd(Inputs.Flags.RUMBLE, 0f);
-            //}
+            Values = new ConcurrentDictionary<string, float>();
+            Flags = new ConcurrentDictionary<string, bool>();
         }
 
         public XInputHolder(ControllerType t) : this()
         {
-            Mappings = GetDefaultMapping(t);
+            mappings = GetDefaultMapping(t);
             SetType(t);
         }
 
-        public void SetType(ControllerType t)
+        private void SetType(ControllerType t)
         {
             var previousVid = vid;
             var previousPid = pid;
@@ -431,30 +437,26 @@ namespace WiitarThing.Holders
                     pid = 0;
                     break;
             }
-            if (connected && (previousVid != vid || previousPid != pid))
+            if (controller != null && (previousVid != vid || previousPid != pid))
             {
-                int prevID = ID;
-                RemoveXInput(prevID);
-                ConnectXInput(prevID);
+                PlugController(ID);
             }
         }
 
         public override void Update()
         {
-            if (!connected)
+            lock (mappingLock)
             {
-                return;
+                if (controller != null)
+                    SubmitReport();
             }
+        }
 
-            var controller = bus.GetController(ID);
-            if (controller == null)
-            {
-                return;
-            }
-
+        private void SubmitReport()
+        {
             var report = new StateReport();
 
-            foreach (KeyValuePair<string, string> map in Mappings)
+            foreach (KeyValuePair<string, string> map in mappings)
             {
                 if (!Values.TryGetValue(map.Key, out float value))
                 {
@@ -536,64 +538,76 @@ namespace WiitarThing.Holders
 
         public override void Close()
         {
-            RemoveXInput(ID);
+            lock (mappingLock)
+            {
+                if (controller != null)
+                    RemoveXInput(ID);
+            }
         }
 
-        public override void AddMapping(ControllerType controller)
+        public override void AddMapping(ControllerType type)
         {
-            var additional = GetDefaultMapping(controller);
-
-            foreach (KeyValuePair<string, string> map in additional)
+            var additional = GetDefaultMapping(type);
+            lock (mappingLock)
             {
-                SetMapping(map.Key, map.Value);
+                foreach (var map in additional)
+                    mappings[map.Key] = map.Value;
+                SetType(type);
             }
+        }
 
-            SetType(controller);
+        internal void ChangeInstrument(ControllerType type)
+        {
+            var next = GetDefaultMapping(type);
+            lock (mappingLock)
+            {
+                Values.Clear();
+                mappings = next;
+                SetType(type);
+            }
         }
 
         public bool ConnectXInput(int id)
         {
-            if (id < 0 || id > 3)
+            lock (mappingLock)
             {
-                WiitarDebug.Log($"Attempted to connect invalid user index {id}!");
-                return false;
-            }
+                if (controller != null || id < 0 || id >= PlayerCount)
+                    return false;
 
-            availabe[id] = false;
-            bus = XBus.Default;
-            bus.Unplug(id);
-            bus.Plugin(id, vid, pid);
-            var controller = bus.GetController(id);
+                return PlugController(id);
+            }
+        }
+
+        private bool PlugController(int id)
+        {
+            if (controller != null)
+                controller.FeedbackReceived -= OnRumble;
+            controller = XBus.Default.Plugin(id, vid, pid, controller);
             if (controller == null)
             {
-                RemoveXInput(id);
+                ID = -1;
                 return false;
             }
             controller.FeedbackReceived += OnRumble;
-
             ID = id;
-            connected = true;
             return true;
         }
 
         public bool RemoveXInput(int id)
         {
-            if (id < 0 || id > 3)
+            lock (mappingLock)
             {
-                WiitarDebug.Log($"Attempted to remove invalid user index {id}!");
-                return false;
-            }
+                if (controller == null || id != ID)
+                    return false;
 
-            availabe[id] = true;
-            Flags[Inputs.Flags.RUMBLE] = false;
-            if (bus.Unplug(id))
-            {
+                controller.FeedbackReceived -= OnRumble;
+                XBus.Default.Unplug(id);
+                controller = null;
                 ID = -1;
-                connected = false;
+                Flags[Inputs.Flags.RUMBLE] = false;
+                RumbleAmount = 0;
                 return true;
             }
-
-            return false;
         }
 
         public short GetRawAxis(float axis)
@@ -627,110 +641,71 @@ namespace WiitarThing.Holders
 
     public class XBus
     {
-        private static XBus defaultInstance;
-        private ViGEmClient viGEmClient;
-        private Dictionary<int, IXbox360Controller> targets;
-        private List<IXbox360Controller> connected;
+        public static XBus Default { get; } = new XBus();
+        private readonly ViGEmClient client = new ViGEmClient();
+        private readonly Dictionary<int, IXbox360Controller> targets = new Dictionary<int, IXbox360Controller>();
 
-        // Default Bus
-        public static XBus Default
+        private XBus()
         {
-            get
-            {
-                // if it hasn't been created create one
-                if (defaultInstance == null)
-                {
-                    defaultInstance = new XBus();
-                }
-
-                return defaultInstance;
-            }
-        }
-
-        public ViGEmClient Client
-        {
-            get
-            {
-                return viGEmClient;
-            }
-            private set
-            {
-                viGEmClient = value;
-            }
-        }
-
-        public XBus()
-        {
-            Client = new ViGEmClient();
-            targets = new Dictionary<int, IXbox360Controller>();
-            connected = new List<IXbox360Controller>();
             App.Current.Exit += StopDevice;
         }
 
         private void StopDevice(object sender, System.Windows.ExitEventArgs e)
         {
-            if (defaultInstance != null)
+            lock (targets)
             {
-                foreach (IXbox360Controller controller in targets.Values)
+                foreach (var controller in targets.Values)
+                    controller.Disconnect();
+                targets.Clear();
+                client.Dispose();
+            }
+        }
+
+        // An instrument that needs a different USB ID can replace only its own controller.
+        // Keep the slot reserved during the switch, even if Auto Connect runs concurrently.
+        internal IXbox360Controller Plugin(int id, ushort vid, ushort pid, IXbox360Controller previous)
+        {
+            lock (targets)
+            {
+                targets.TryGetValue(id, out var current);
+                if (!ReferenceEquals(current, previous))
+                    return null;
+                if (previous != null)
+                    Unplug(id);
+
+                var controller = vid != 0 && pid != 0
+                    ? client.CreateXbox360Controller(vid, pid)
+                    : client.CreateXbox360Controller();
+                controller.AutoSubmitReport = false;
+                try
                 {
-                    if (connected.Contains(controller))
-                    {
-                        controller.Disconnect();
-                        connected.Remove(controller);
-                    }
+                    controller.Connect();
                 }
-                Client.Dispose();
-            }
-        }
-
-        public void Plugin(int id, ushort vid, ushort pid)
-        {
-            if (targets.ContainsKey(id))
-            {
-                return;
-            }
-
-            IXbox360Controller controller;
-            if (vid != 0 && pid != 0)
-            {
-                controller = Client.CreateXbox360Controller(vid, pid);
-            }
-            else
-            {
-                controller = Client.CreateXbox360Controller();
-            }
-
-            controller.AutoSubmitReport = false;
-            controller.Connect();
-            targets.Add(id, controller);
-            connected.Add(controller);
-        }
-
-        public bool Unplug(int id)
-        {
-            if (targets.ContainsKey(id) && targets[id] != null)
-            {
-                if (connected.Contains(targets[id]))
+                catch (Nefarius.ViGEm.Client.Exceptions.VigemNoFreeSlotException)
                 {
-                    targets[id].Disconnect();
-                    connected.Remove(targets[id]);
+                    return null;
+                }
+                targets.Add(id, controller);
+                return controller;
+            }
+        }
+
+        internal void Unplug(int id)
+        {
+            lock (targets)
+            {
+                if (targets.TryGetValue(id, out var controller))
+                {
+                    controller.Disconnect();
                     targets.Remove(id);
-                    return true;
                 }
-                return false;
             }
-
-            return false;
         }
 
-        public IXbox360Controller GetController(int id)
+        internal bool IsAvailable(int id)
         {
-            if (!targets.TryGetValue(id, out var controller))
-            {
-                return null;
-            }
-
-            return controller;
+            lock (targets)
+                return !targets.ContainsKey(id);
         }
     }
 }

@@ -39,13 +39,15 @@ namespace WiitarThing
         private float rumbleSlowMult    = 0.5f;
         
         // internally public members
-        internal Holders.Holder holder;
+        // Serialize complete input reports, extension changes and timer callbacks per Wiimote.
+        private readonly object holderLock = new object();
+        private Holders.XInputHolder holder;
         internal Property       properties;
         internal int            targetXDevice = -1;
         internal bool           lowBatteryFired = false;
         internal bool           identifying = false;
         internal string         dName = "";
-        internal System.Threading.Timer updateTimer;
+        private System.Threading.Timer updateTimer;
 
         // constance
         internal const int UPDATE_SPEED = 25;
@@ -214,8 +216,15 @@ namespace WiitarThing
             SaveControllerConfig();
             UserPrefs.Instance.AddDevicePref(properties);
             UserPrefs.SavePrefs();
-            device?.StopReading();
-            holder?.Close();
+            lock (holderLock)
+            {
+                device?.StopReading();
+                updateTimer?.Dispose();
+                updateTimer = null;
+                holder?.Close();
+                holder = null;
+                targetXDevice = -1;
+            }
             lowBatteryFired = false;
             ConnectionState = DeviceState.Discovered;
             Dispatcher.BeginInvoke
@@ -228,11 +237,6 @@ namespace WiitarThing
         public void SetState(DeviceState newState)
         {
             state = newState;
-            if (updateTimer != null)
-            {
-                updateTimer.Dispose();
-                updateTimer = null;
-            }
 
             switch (newState)
             {
@@ -276,12 +280,6 @@ namespace WiitarThing
                     btnDebugView.Visibility = Visibility.Hidden;
 #endif
 
-                    var xHolder = new Holders.XInputHolder(device.Type);
-                    LoadProfile(properties.profile, xHolder);
-                    xHolder.ConnectXInput(targetXDevice);
-                    holder = xHolder;
-                    device.SetPlayerLED(targetXDevice + 1);
-                    updateTimer = new System.Threading.Timer(HolderUpdate, device, 1000, UPDATE_SPEED);
                     break;
 
                 //case DeviceState.Connected_VJoy:
@@ -301,13 +299,10 @@ namespace WiitarThing
 
         void device_ExtensionChange(object sender, NintrollerExtensionEventArgs e)
         {
-            DeviceType = e.controllerType;
-
-            if (holder != null)
+            lock (holderLock)
             {
-                holder.ClearAllValues();
-                holder.ClearAllMappings();
-                holder.AddMapping(DeviceType);
+                DeviceType = e.controllerType;
+                holder?.ChangeInstrument(DeviceType);
             }
 
             Application.Current.Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background, 
@@ -333,21 +328,20 @@ namespace WiitarThing
                 device.UnmarkConfigModified();
             }
 
-            // Makes the timer wait
-            if (updateTimer != null) updateTimer.Change(1000, UPDATE_SPEED);
-
-            if (holder == null)
+            lock (holderLock)
             {
-                return;
-            }
+                if (holder == null) return;
 
-//            float intensity = 0;
-//            if (holder.Values.TryGetValue(Flags.RUMBLE, out intensity))
-//            {
-//                rumbleAmount = (int)intensity;
+                updateTimer.Change(1000, UPDATE_SPEED);
                 RumbleStep();
-//            }
+                ApplyInputs(e);
+                holder.Update();
+                updateTimer.Change(100, UPDATE_SPEED);
+            }
+        }
 
+        private void ApplyInputs(NintrollerStateEventArgs e)
+        {
             switch (e.controllerType)
             {
                 // TODO: Motion Plus Reading (not for 1st release)
@@ -598,11 +592,6 @@ namespace WiitarThing
 #endregion
                     break;
             }
-            
-            holder.Update();
-
-            // Resumes the timer in case this method is not called withing 100ms
-            if (updateTimer != null) updateTimer.Change(100, UPDATE_SPEED);
         }
 
         private void device_Disconnected(object sender, DisconnectedEventArgs e)
@@ -671,18 +660,15 @@ namespace WiitarThing
 
         private void HolderUpdate(object holderState)
         {
-            if (holder == null) return;
+            lock (holderLock)
+            {
+                // A disposed timer may already have a callback queued for a previous connection.
+                if (holder == null || !ReferenceEquals(holder, holderState)) return;
 
-            holder.Update();
-
-//            float intensity = 0;
-//            if (holder.Values.TryGetValue(Inputs.Flags.RUMBLE, out intensity))
-//            {
-//                rumbleAmount = (int)intensity;
+                holder.Update();
                 RumbleStep();
-//            }
-
-            SetBatteryStatus(device.BatteryLevel == BatteryStatus.Low);
+                SetBatteryStatus(device.BatteryLevel == BatteryStatus.Low);
+            }
         }
 
         void RumbleStep()
@@ -757,7 +743,7 @@ namespace WiitarThing
             }
             else if (!isLow && lowBatteryFired)
             {
-                statusGradient = (GradientStop)FindResource("AntemBlue");
+                Dispatcher.BeginInvoke(new Action(() => statusGradient.Color = (Color)FindResource("AntemBlue")));
                 lowBatteryFired = false;
             }
         }
@@ -931,26 +917,45 @@ namespace WiitarThing
         {
             if (btnXinput.ContextMenu != null)
             {
-                XOption1.IsEnabled = Holders.XInputHolder.availabe[0];
-                XOption2.IsEnabled = Holders.XInputHolder.availabe[1];
-                XOption3.IsEnabled = Holders.XInputHolder.availabe[2];
-                XOption4.IsEnabled = Holders.XInputHolder.availabe[3];
+                XOption1.IsEnabled = Holders.XInputHolder.IsAvailable(0);
+                XOption2.IsEnabled = Holders.XInputHolder.IsAvailable(1);
+                XOption3.IsEnabled = Holders.XInputHolder.IsAvailable(2);
+                XOption4.IsEnabled = Holders.XInputHolder.IsAvailable(3);
 
                 btnXinput.ContextMenu.PlacementTarget = btnXinput;
                 btnXinput.ContextMenu.IsOpen = true;
             }
         }
 
-        private void AssignToXinputPlayer(int player)
+        internal void AssignToXinputPlayer(int player)
         {
+            if (identifying || state != DeviceState.Discovered || !Holders.XInputHolder.IsAvailable(player))
+                return;
+            if (!device.DataStream.Open() || !device.DataStream.CanRead)
+                return;
+
             device.BeginReading();
             device.GetStatus();
             if (!device.Connected)
                 return;
 
-            targetXDevice = player;
-            ConnectionState = DeviceState.Connected_XInput;
+            lock (holderLock)
+            {
+                var xHolder = new Holders.XInputHolder(device.Type);
+                LoadProfile(properties.profile, xHolder);
+                if (!device.Connected || !xHolder.ConnectXInput(player))
+                {
+                    device.StopReading();
+                    return;
+                }
 
+                targetXDevice = player;
+                holder = xHolder;
+                updateTimer = new System.Threading.Timer(HolderUpdate, xHolder, 1000, UPDATE_SPEED);
+            }
+
+            device.SetPlayerLED(player + 1);
+            ConnectionState = DeviceState.Connected_XInput;
             RefreshState();
         }
 
@@ -959,16 +964,8 @@ namespace WiitarThing
             if (Device.Type != ControllerType.ProController && !DeviceInfo.IsDolphinBarSlot(devicePath))
                 MessageBox.Show("Press 1+2 on the Wii remote and press OK to continue.", "Connect Wii Remote", MessageBoxButton.OK, MessageBoxImage.Information);
 
-            if (device.DataStream.Open() && device.DataStream.CanRead)
-            {
-                int tmp = 0;
-                if (int.TryParse(((MenuItem)sender).Name.Replace("XOption", ""), out tmp))
-                {
-                    AssignToXinputPlayer(tmp - 1);
-                }
-            }
-
-            
+            if (int.TryParse(((MenuItem)sender).Name.Replace("XOption", ""), out int option))
+                AssignToXinputPlayer(option - 1);
         }
 
         private void btnDetatch_Click(object sender, RoutedEventArgs e)
@@ -978,10 +975,15 @@ namespace WiitarThing
 
         private void btnConfig_Click(object sender, RoutedEventArgs e)
         {
-            var config = new ConfigWindow(holder.Mappings, device.Type);
+            var current = holder;
+            if (current == null) return;
+            var type = device.Type;
+            var config = new ConfigWindow(current.Mappings, type);
             config.ShowDialog();
-            if (config.result)
+            if (!config.result) return;
+            lock (holderLock)
             {
+                if (holder != current || device.Type != type) return;
                 foreach (KeyValuePair<string, string> pair in config.map)
                 {
                     holder.SetMapping(pair.Key, pair.Value);

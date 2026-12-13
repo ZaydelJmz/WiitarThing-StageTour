@@ -6,9 +6,13 @@ namespace WiitarThing.Holders
     public abstract class Holder
     {
         public System.Collections.Concurrent.ConcurrentDictionary<string, float> Values { get; protected set; }
-        //public Dictionary<string, float> Values { get; protected set; }
-        public Dictionary<string, string> Mappings { get; protected set; }
-        public Dictionary<string, bool> Flags { get; protected set; }
+        protected readonly object mappingLock = new object();
+        protected Dictionary<string, string> mappings = new Dictionary<string, string>();
+        public Dictionary<string, string> Mappings
+        {
+            get { lock (mappingLock) return new Dictionary<string, string>(mappings); }
+        }
+        public System.Collections.Concurrent.ConcurrentDictionary<string, bool> Flags { get; protected set; }
         public float RumbleAmount { get; protected set; }
 
         public void SetValue(string name, bool value)
@@ -18,60 +22,36 @@ namespace WiitarThing.Holders
 
         public void SetValue(string name, float value)
         {
-            if (Mappings.ContainsKey(name))
+            lock (mappingLock)
             {
-                if (Values.ContainsKey(name))
-                {
+                if (mappings.ContainsKey(name))
                     Values[name] = Math.Abs(value);
-                }
-                else if (!Values.ContainsKey(name))
-                {
-                    //Values.Add(name, Math.Abs(value));
-                    Values.TryAdd(name, Math.Abs(value));
-                }
             }
         }
 
         public void SetMapping(string name, string mapping)
         {
-            if (Mappings.ContainsKey(name))
-            {
-                Mappings[name] = mapping;
-            }
-            else
-            {
-                Mappings.Add(name, mapping);
-            }
+            lock (mappingLock) mappings[name] = mapping;
         }
 
         public void ClearMapping(string name)
         {
-            if (Mappings.ContainsKey(name))
-            {
-                Mappings.Remove(name);
-            }
+            lock (mappingLock) mappings.Remove(name);
         }
 
         public void ClearAllMappings()
         {
-            Mappings.Clear();
+            lock (mappingLock) mappings.Clear();
         }
 
         public void ClearAllValues()
         {
-            Values.Clear();
+            lock (mappingLock) Values.Clear();
         }
 
         public bool GetFlag(string name)
         {
-            if (Flags.ContainsKey(name))
-            {
-                return Flags[name];
-            }
-            else
-            {
-                return false;
-            }
+            return Flags.TryGetValue(name, out var value) && value;
         }
 
         public abstract void Update();

@@ -1,6 +1,6 @@
 # Run in Windows PowerShell after a Release build, with Stage Tour closed.
 $ErrorActionPreference = 'Stop'
-if (Get-Process StageTour -ErrorAction SilentlyContinue) { throw 'Close Stage Tour before testing.' }
+if (Get-Process StageTour,WiitarThing -ErrorAction SilentlyContinue) { throw 'Close Stage Tour and WiitarThing before testing.' }
 $bin = Join-Path $PSScriptRoot '../WiitarThing/bin/Release/net48'
 Add-Type -AssemblyName PresentationFramework
 foreach ($name in 'Nefarius.ViGEm.Client.dll', 'Nintroller.dll', 'WiitarThing.exe') {

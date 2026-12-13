@@ -3,6 +3,7 @@ using NintrollerLib;
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Media;
 using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.ComTypes;
@@ -88,7 +89,7 @@ namespace WiitarThing
 
 
             Version version = System.Reflection.Assembly.GetEntryAssembly().GetName().Version;
-            Title = "WiitarThing Stage Tour preview 1 v" + version.ToString();
+            Title = "WiitarThing Stage Tour preview 2 v" + version.ToString();
 
 #if DEBUG
             Title += " Debug Build";
@@ -155,7 +156,7 @@ namespace WiitarThing
         {
             hidList = DeviceInfo.GetPaths();
             var fileShare = UserPrefs.Instance.greedyMode || UserPrefs.Instance.toshibaMode ? FileShare.None : FileShare.ReadWrite;
-            List<KeyValuePair<int, DeviceControl>> connectSeq = new List<KeyValuePair<int, DeviceControl>>();
+            var connectSeq = new List<DeviceControl>();
             
             foreach (var hid in hidList)
             {
@@ -177,7 +178,7 @@ namespace WiitarThing
                         existingDevice.RefreshState();
                         if (existingDevice.properties.autoConnect && existingDevice.ConnectionState == DeviceState.Discovered)
                         {
-                            connectSeq.Add(new KeyValuePair<int, DeviceControl>(existingDevice.properties.autoNum, existingDevice));
+                            connectSeq.Add(existingDevice);
                         }
                     }
                 }
@@ -201,92 +202,31 @@ namespace WiitarThing
                     if (stream.CanRead && hid.HasReachableRemote(stream))
                     {
                         Nintroller n = new Nintroller(stream, hid.Type);
-                        deviceList.Add(new DeviceControl(n, hid.DevicePath));
-                        deviceList[deviceList.Count - 1].OnConnectStateChange += DeviceControl_OnConnectStateChange;
-                        deviceList[deviceList.Count - 1].OnConnectionLost += DeviceControl_OnConnectionLost;
-                        deviceList[deviceList.Count - 1].RefreshState();
-                        if (deviceList[deviceList.Count - 1].properties.autoConnect)
+                        var control = new DeviceControl(n, hid.DevicePath);
+                        deviceList.Add(control);
+                        control.OnConnectStateChange += DeviceControl_OnConnectStateChange;
+                        control.OnConnectionLost += DeviceControl_OnConnectionLost;
+                        control.RefreshState();
+                        if (control.properties.autoConnect)
                         {
-                            connectSeq.Add(new KeyValuePair<int, DeviceControl>(deviceList[deviceList.Count - 1].properties.autoNum, deviceList[deviceList.Count - 1]));
+                            connectSeq.Add(control);
                         }
                     }
                 }
             }
 
-            int target = -1;
+            AutoConnect(connectSeq);
+        }
 
-            for (int i = 0; i < 4; i++)
+        internal static void AutoConnect(IEnumerable<DeviceControl> candidates)
+        {
+            // Fixed slots (1-4) go first. Equal preferences keep discovery order.
+            foreach (var control in candidates.OrderBy(d => d.properties.autoNum))
             {
-                if (Holders.XInputHolder.availabe.Length > i)
-                {
-                    if (Holders.XInputHolder.availabe[i])
-                    {
-                        target = i;
-                        break;
-                    }
-                }
-            }
-            
-            if (target < 0)
-            {
-                return;
-            }
-
-            //while (!Holders.XInputHolder.availabe[target] && target < 4)
-            //{
-            //    target++;
-            //}
-
-            // Auto Connect First Available devices
-            for (int a = 0; a < connectSeq.Count; a++)
-            {
-                var thingy = connectSeq[a];
-
-                if (thingy.Key == 5)
-                {
-                    if (Holders.XInputHolder.availabe[target] && target < 4)
-                    {
-                        if (thingy.Value.Device.Connected || thingy.Value.Device.DataStream.Open())
-                        {
-                            thingy.Value.targetXDevice = target;
-                            thingy.Value.ConnectionState = DeviceState.Connected_XInput;
-                            thingy.Value.Device.BeginReading();
-                            thingy.Value.Device.GetStatus();
-                            thingy.Value.Device.SetPlayerLED(target + 1);
-                            target++;
-                        }
-                    }
-
-                    connectSeq.Remove(thingy);
-                }
-            }
-
-            // Auto connect in preferred order
-            for (int i = 1; i < connectSeq.Count; i++)
-            {
-                if (connectSeq[i].Key < connectSeq[i - 1].Key)
-                {
-                    var tmp = connectSeq[i];
-                    connectSeq[i] = connectSeq[i - 1];
-                    connectSeq[i - 1] = tmp;
-                    i = 0;
-                }
-            }
-            
-            foreach(KeyValuePair<int, DeviceControl> d in connectSeq)
-            {
-                if (Holders.XInputHolder.availabe[target] && target < 4)
-                {
-                    if (d.Value.Device.Connected || d.Value.Device.DataStream.Open())
-                    {
-                        d.Value.targetXDevice = target;
-                        d.Value.ConnectionState = DeviceState.Connected_XInput;
-                        d.Value.Device.BeginReading();
-                        d.Value.Device.GetStatus();
-                        d.Value.Device.SetPlayerLED(target + 1);
-                        target++;
-                    }
-                }
+                // Recheck after every attempt so a failed connection leaves its slot free.
+                int slot = Holders.XInputHolder.FindAvailableSlot(control.properties.autoNum);
+                if (slot >= 0)
+                    control.AssignToXinputPlayer(slot);
             }
         }
 

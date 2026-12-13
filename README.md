@@ -1,10 +1,15 @@
 # WiitarThing Stage Tour
 
-Community preview 1 for Windows. An unofficial fork of [Meowmaritus/WiitarThing](https://github.com/Meowmaritus/WiitarThing) for connecting Wii Guitar Hero guitars to Stage Tour.
+Community Preview 2 for Windows. An unofficial fork of [Meowmaritus/WiitarThing](https://github.com/Meowmaritus/WiitarThing) for connecting Wii Guitar Hero guitars to Stage Tour.
 
 Fork changes were developed with **OpenAI Codex**, using the original source, automated tests and feedback from a player using a Mayflash DolphinBar. Source and tests are included.
 
-Upstream source baseline is [`a927813`](https://github.com/Meowmaritus/WiitarThing/commit/a92781337b1ae9d99e6b59925183718006c1a25e). This preview uses executable version **2.7.0.7**.
+Upstream source baseline is [`a927813`](https://github.com/Meowmaritus/WiitarThing/commit/a92781337b1ae9d99e6b59925183718006c1a25e). This preview uses executable version **2.7.0.8**.
+
+## What's new in Preview 2
+
+- **Auto Connect** now honors fixed player slots, skips occupied slots and safely handles more connection requests than free slots. A duplicate request leaves the current player connected.
+- Changing instruments clears the previous buttons and replaces the mapping as one operation. This fixes an exception when a report was being sent at the same time. Pending timer callbacks from an old connection are ignored.
 
 ## Features
 
@@ -21,7 +26,7 @@ Upstream source baseline is [`a927813`](https://github.com/Meowmaritus/WiitarThi
 
 ## Download and requirements
 
-Download the Windows ZIP from this fork's [Releases](https://github.com/ZaydelJmz/WiitarThing-StageTour/releases), extract the entire archive and run `WiitarThing.exe`.
+[Download Preview 2 for Windows](https://github.com/ZaydelJmz/WiitarThing-StageTour/releases/download/stage-tour-preview.2/WiitarThing-StageTour-preview.2-windows.zip), extract the entire archive into its own folder and run `WiitarThing.exe`. The [release page](https://github.com/ZaydelJmz/WiitarThing-StageTour/releases/tag/stage-tour-preview.2) includes source and SHA-256 checksums.
 
 Requirements are Windows, .NET Framework 4.8, [ViGEmBus](https://github.com/ViGEm/ViGEmBus/releases), a Wii Guitar Hero guitar and a compatible Wiimote with a DolphinBar or Bluetooth adapter.
 
@@ -61,6 +66,16 @@ The dedicated Star Power button on GH World Tour Wii guitars sends the same sign
 
 For multiple players, pair each Wiimote, assign different **Player 1–4** slots and join separately in Stage Tour. Select **Other Guitar** for each profile as needed.
 
+### Auto Connect
+
+Open **Properties → Auto Connect** for each Wiimote and save your choice.
+
+- **None** leaves assignment manual.
+- **Controller 1–4** requests that specific WiitarThing slot. If it is occupied, the remote stays unassigned. Refresh after the slot becomes free.
+- **First Available** takes the lowest free slot after fixed requests in the same scan. If all four are taken, the remote stays unassigned.
+
+These numbers are local to WiitarThing. Windows and Stage Tour can order controllers differently.
+
 ## Guitar calibration
 
 1. Lay the guitar flat, frets facing up and neck pointing left. Press **1 on the Wiimote**.
@@ -74,7 +89,9 @@ Stage Tour audio/video timing calibration is separate and depends on the display
 
 ## Tested and pending
 
-One physical guitar worked in Stage Tour through a DolphinBar. Automated checks passed for configuration, reconnection, controls, four independent virtual players, and 100 cancelled USB reads followed by successful transfers.
+One physical guitar worked in Stage Tour through a DolphinBar on the earlier build. Preview 2 passed automated Windows tests for calibration, controls, independent Star Power for four virtual players, slot assignment and reuse, and 100 cancelled reads through a test pipe followed by successful transfers.
+
+The instrument stress test runs 20,000 virtual controller reports alongside 10,000 mapping changes between Wiimote and guitar.
 
 **Physical multiplayer and long-session stability after the latest USB fix still need testing.** The USB fix follows earlier long-session crashes. Bluetooth compatibility depends on the adapter and Wiimote.
 
@@ -90,9 +107,10 @@ Build on Windows with a .NET SDK and .NET Framework 4.8 targeting support.
 dotnet build WiitarThing/WiitarThing.csproj -c Release
 powershell -NoProfile -ExecutionPolicy RemoteSigned -File tests/HidOverlapped.ps1
 powershell -NoProfile -STA -ExecutionPolicy RemoteSigned -File tests/StageTour-XInput.ps1
+powershell -NoProfile -STA -ExecutionPolicy RemoteSigned -File tests/StageTour-Connections.ps1
 ```
 
-Output is in `WiitarThing/bin/Release/net48`. The XInput test requires Stage Tour and other controller applications to be closed, with four XInput slots free.
+Output is in `WiitarThing/bin/Release/net48`. Close Stage Tour, WiitarThing and other controller applications before running the two Stage Tour tests. Leave all four XInput slots free.
 
 ## Credits and licenses
 
